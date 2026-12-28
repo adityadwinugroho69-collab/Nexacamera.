@@ -1,9 +1,11 @@
 <resources>
     <style name="Theme.NexaCamera" parent="Theme.MaterialComponents.DayNight.NoActionBar">
         <item name="android:fontFamily">sans</item>
-        <item name="android:colorAccent">#D6B46A</item>
-        <item name="android:navigationBarColor">#090A0C</item>
-        <item name="android:statusBarColor">#090A0C</item>
+        <item name="android:colorAccent">#DAA528</item>
+        <item name="android:windowBackground">#170F05</item>
+        <item name="android:navigationBarColor">#170F05</item>
+        <item name="android:statusBarColor">#170F05</item>
         <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
     </style>
 </resources>
