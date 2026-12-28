@@ -55,7 +55,7 @@ import androidx.core.view.WindowInsetsCompat
 import kotlin.math.sqrt
 
 class MainActivity : ComponentActivity() {
-    private enum class Mode { PHOTO, VIDEO, LIVE, CINEMA }
+    private enum class Mode { PHOTO, VIDEO, LIVE, CINEMA, PRO }
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private lateinit var root: LinearLayout
@@ -132,140 +132,214 @@ class MainActivity : ComponentActivity() {
         }
 
     private fun buildCameraUi() {
-        val cream = Color.rgb(232, 215, 178)
-        val muted = Color.rgb(166, 157, 139)
-        val gold = Color.rgb(214, 180, 106)
-
+        val cream = Color.rgb(245, 232, 202)
+        val gold = Color.rgb(218, 165, 40)
+        val muted = Color.rgb(171, 163, 146)
         root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.rgb(8, 9, 11))
+            setBackgroundColor(Color.rgb(7, 8, 10))
             clipToPadding = false
         }
         ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
-            val bars = insets.getInsets(
-                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
-            )
-            view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            val safe = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+            view.setPadding(safe.left, safe.top, safe.right, safe.bottom)
             insets
         }
 
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(20), 0, dp(20), 0)
+            setPadding(dp(15), 0, dp(8), 0)
+            background = NexaGlassDrawable(resources.displayMetrics.density, dp(19).toFloat())
+            elevation = dp(7).toFloat()
         }
-        val brand = text("N E X A", 18f, cream, true).apply {
-            gravity = Gravity.CENTER_VERTICAL
-            letterSpacing = .20f
-        }
+        val brand = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_VERTICAL }
+        brand.addView(text("NEXA CAMERA", 15f, cream, true).apply { gravity = Gravity.START; letterSpacing = .20f })
+        brand.addView(text("SMOOTH GLASS  •  RUST ENGINE", 8f, muted, true).apply { gravity = Gravity.START; letterSpacing = .10f })
         header.addView(brand, LinearLayout.LayoutParams(0, -1, 1f))
-        header.background = NexaGlassDrawable(resources.displayMetrics.density, dp(16).toFloat())
-        header.elevation = dp(5).toFloat()
-
-        flashButton = text("FLASH OFF", 10f, gold, true).apply {
-            letterSpacing = .08f
-            setPadding(dp(10), 0, dp(10), 0)
-            setOnClickListener { toggleFlash() }
-        }
-        header.addView(flashButton, LinearLayout.LayoutParams(-2, -1))
-
-        flipButton = text("↻", 24f, cream, true).apply {
-            setOnClickListener { switchCamera() }
-        }
-        header.addView(flipButton, LinearLayout.LayoutParams(dp(42), -1))
-        val profileButton = text("INFO", 10f, gold, true).apply {
-            setOnClickListener { showDeviceProfile() }
-        }
-        header.addView(profileButton, LinearLayout.LayoutParams(dp(48), -1))
-        root.addView(header, LinearLayout.LayoutParams(-1, dp(54)))
+        flashButton = text("ϟ", 22f, gold, true).apply { setOnClickListener { toggleFlash() } }
+        header.addView(flashButton, LinearLayout.LayoutParams(dp(38), -1))
+        header.addView(text("4:3", 10f, cream, true).apply {
+            background = rounded(0x553A3731, 18, 0x66DAA528)
+            setPadding(dp(8), dp(7), dp(8), dp(7))
+            setOnClickListener { showAspectInfo() }
+        }, LinearLayout.LayoutParams(-2, dp(32)))
+        header.addView(text("HDR", 10f, gold, true).apply {
+            setPadding(dp(8), 0, dp(8), 0)
+            setOnClickListener { showComputationalInfo() }
+        }, LinearLayout.LayoutParams(-2, dp(40)))
+        header.addView(text("⋮", 23f, cream, true).apply { setOnClickListener { showNexaSettings() } },
+            LinearLayout.LayoutParams(dp(35), -1))
+        root.addView(header, LinearLayout.LayoutParams(-1, dp(60)))
 
         previewView = PreviewView(this).apply {
             scaleType = PreviewView.ScaleType.FILL_CENTER
             implementationMode = PreviewView.ImplementationMode.COMPATIBLE
-            setBackgroundColor(Color.rgb(12, 13, 15))
+            setBackgroundColor(Color.rgb(9, 10, 12))
         }
         root.addView(previewView, LinearLayout.LayoutParams(-1, 0, 1f))
 
         val bottom = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(14), dp(10), dp(14), dp(10))
-            background = NexaGlassDrawable(resources.displayMetrics.density, dp(22).toFloat())
-            elevation = dp(14).toFloat()
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            background = NexaGlassDrawable(resources.displayMetrics.density, dp(24).toFloat())
+            elevation = dp(12).toFloat()
         }
-
-        statusText = text("MENYIAPKAN KAMERA", 10f, muted, true).apply {
-            letterSpacing = .10f
+        statusText = text("DEVICE ADAPTIVE  •  CAMERA READY", 9f, muted, true).apply { letterSpacing = .10f }
+        bottom.addView(statusText, LinearLayout.LayoutParams(-1, dp(18)))
+        val hud = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            background = rounded(0x55201E1A, 16, 0x44DAA528)
         }
-        bottom.addView(statusText, LinearLayout.LayoutParams(-1, dp(22)))
+        hud.addView(text("EV 0.0", 10f, cream, true), LinearLayout.LayoutParams(0, dp(30), 1f))
+        hud.addView(text("◎ FOCUS", 10f, gold, true), LinearLayout.LayoutParams(0, dp(30), 1f))
+        hud.addView(text("AF", 10f, gold, true), LinearLayout.LayoutParams(0, dp(30), 1f))
+        bottom.addView(hud, LinearLayout.LayoutParams(-1, dp(34)))
 
         zoomRow = LinearLayout(this).apply { gravity = Gravity.CENTER }
-        bottom.addView(zoomRow, LinearLayout.LayoutParams(-1, dp(44)))
+        bottom.addView(zoomRow, LinearLayout.LayoutParams(-1, dp(42)))
 
-        val captureRow = LinearLayout(this).apply {
-            gravity = Gravity.CENTER
+        modeRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            background = rounded(0x55201E1A, 20, 0x55DAA528)
         }
-        val leftHint = text("NEXA", 10f, muted, true).apply { letterSpacing = .12f }
-        captureRow.addView(leftHint, LinearLayout.LayoutParams(0, dp(62), 1f))
+        listOf(
+            Mode.PHOTO to "PHOTO", Mode.VIDEO to "VIDEO", Mode.LIVE to "LIVE",
+            Mode.CINEMA to "CINEMA", Mode.PRO to "PRO"
+        ).forEach { pair ->
+            val tab = text(pair.second, 9f, if (pair.first == currentMode) gold else muted, true).apply {
+                letterSpacing = .035f
+                setOnClickListener { selectMode(pair.first, this) }
+            }
+            modeRow.addView(tab, LinearLayout.LayoutParams(0, dp(38), 1f))
+        }
+        bottom.addView(modeRow, LinearLayout.LayoutParams(-1, dp(39)))
 
+        val controls = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        controls.addView(text("▣", 22f, cream, true).apply { setOnClickListener { openGallery() } },
+            LinearLayout.LayoutParams(0, dp(62), 1f))
+        controls.addView(text("☷", 22f, cream, true).apply { setOnClickListener { showProPanel() } },
+            LinearLayout.LayoutParams(dp(44), dp(58)))
         shutterOuter = FrameLayout(this).apply {
-            background = rounded(Color.TRANSPARENT, 50, gold)
+            background = rounded(Color.TRANSPARENT, 50, 0xFFE4BD68.toInt())
             setPadding(dp(5), dp(5), dp(5), dp(5))
             isClickable = true
             setOnClickListener { onShutterPressed() }
         }
         shutterInner = View(this).apply { background = rounded(cream, 50) }
         shutterOuter.addView(shutterInner, FrameLayout.LayoutParams(-1, -1))
-        captureRow.addView(shutterOuter, LinearLayout.LayoutParams(dp(62), dp(62)))
-
-        modeLabel = text("PHOTO", 10f, gold, true).apply { letterSpacing = .12f }
-        captureRow.addView(modeLabel, LinearLayout.LayoutParams(0, dp(62), 1f))
-        bottom.addView(captureRow, LinearLayout.LayoutParams(-1, dp(66)))
-
-        modeRow = LinearLayout(this).apply {
-            gravity = Gravity.CENTER
-            orientation = LinearLayout.HORIZONTAL
-        }
-        listOf(
-            Mode.PHOTO to "PHOTO",
-            Mode.VIDEO to "VIDEO",
-            Mode.LIVE to "LIVE",
-            Mode.CINEMA to "CINEMA"
-        ).forEach { (mode, label) ->
-            val tab = text(label, 10f, if (mode == currentMode) gold else muted, true).apply {
-                letterSpacing = .07f
-                setPadding(dp(9), dp(12), dp(9), dp(12))
-                setOnClickListener { selectMode(mode, this) }
-            }
-            modeRow.addView(tab, LinearLayout.LayoutParams(0, dp(42), 1f))
-        }
-        bottom.addView(modeRow, LinearLayout.LayoutParams(-1, dp(42)))
+        controls.addView(shutterOuter, LinearLayout.LayoutParams(dp(66), dp(66)))
+        controls.addView(text("⟳", 22f, cream, true).apply { setOnClickListener { switchCamera() } },
+            LinearLayout.LayoutParams(dp(48), dp(58)))
+        controls.addView(text("⚙", 20f, gold, true).apply { setOnClickListener { showNexaSettings() } },
+            LinearLayout.LayoutParams(0, dp(58), 1f))
+        bottom.addView(controls, LinearLayout.LayoutParams(-1, dp(68)))
+        modeLabel = text("PHOTO", 9f, gold, true).apply { letterSpacing = .15f }
+        bottom.addView(modeLabel, LinearLayout.LayoutParams(-1, dp(15)))
         root.addView(bottom, LinearLayout.LayoutParams(-1, -2))
         setContentView(root)
 
         previewView.setOnTouchListener { _, event ->
             when (event.actionMasked) {
-                MotionEvent.ACTION_POINTER_DOWN -> if (event.pointerCount >= 2) {
-                    pinchDistance = pointerDistance(event)
-                }
+                MotionEvent.ACTION_POINTER_DOWN -> if (event.pointerCount >= 2) pinchDistance = pointerDistance(event)
                 MotionEvent.ACTION_MOVE -> if (event.pointerCount >= 2 && pinchDistance > 0f) {
                     val next = pointerDistance(event)
-                    val factor = (next / pinchDistance).coerceIn(.94f, 1.06f)
-                    setZoomSmooth(currentZoom * factor)
+                    setZoomSmooth(currentZoom * (next / pinchDistance).coerceIn(.94f, 1.06f))
                     pinchDistance = next
                 }
                 MotionEvent.ACTION_POINTER_UP, MotionEvent.ACTION_CANCEL -> pinchDistance = 0f
                 MotionEvent.ACTION_UP -> if (event.pointerCount == 1) {
                     val point = previewView.meteringPointFactory.createPoint(event.x, event.y)
-                    activeCamera?.cameraControl?.startFocusAndMetering(
-                        FocusMeteringAction.Builder(point).build()
-                    )
+                    activeCamera?.cameraControl?.startFocusAndMetering(FocusMeteringAction.Builder(point).build())
                     pinchDistance = 0f
                 }
             }
             true
         }
         ViewCompat.requestApplyInsets(root)
+    }
+
+    private fun showAspectInfo() {
+        AlertDialog.Builder(this).setTitle("ASPECT RATIO")
+            .setItems(arrayOf("4:3 sensor", "16:9 wide", "1:1 square")) { _, which ->
+                Toast.makeText(this, arrayOf("4:3", "16:9", "1:1")[which] + " dipilih. Crop capture belum diterapkan.", Toast.LENGTH_SHORT).show()
+            }.show()
+    }
+
+    private fun showComputationalInfo() {
+        AlertDialog.Builder(this).setTitle("COMPUTATIONAL")
+            .setMessage("AI depth, HDR multi-frame dan Night Stack belum aktif pada build ini. Mode Cinema saat ini merekam video dengan tap-to-focus.")
+            .setPositiveButton("OK", null).show()
+    }
+
+    private fun showNexaSettings() {
+        val options = arrayOf(
+            "CAMERA  •  Kualitas & Resolusi",
+            "CAMERA  •  RAW / DNG",
+            "CAMERA  •  Stabilisasi",
+            "CAMERA  •  Grid",
+            "CAMERA  •  Timer",
+            "CAMERA  •  Adaptive Lens",
+            "PRO CONTROLS  •  ISO / Shutter / WB / EV",
+            "COMPUTATIONAL  •  AI Depth / Bokeh",
+            "COMPUTATIONAL  •  HDR / Night Stack",
+            "COMPUTATIONAL  •  Live Photo",
+            "COLOR ENGINE  •  LUT / Preset",
+            "APP  •  Galeri",
+            "APP  •  Profil Perangkat",
+            "APP  •  Tentang NEXA"
+        )
+        AlertDialog.Builder(this).setTitle("NEXA  /  SETTINGS")
+            .setItems(options) { _, index ->
+                when (index) {
+                    0 -> showQualityInfo()
+                    1 -> showDeviceProfile()
+                    2 -> showDeviceProfile()
+                    3 -> Toast.makeText(this, "Grid belum dihubungkan pada preview.", Toast.LENGTH_SHORT).show()
+                    4 -> Toast.makeText(this, "Timer belum diaktifkan.", Toast.LENGTH_SHORT).show()
+                    5 -> showDeviceProfile()
+                    6 -> showProPanel()
+                    7 -> showComputationalInfo()
+                    8 -> showComputationalInfo()
+                    9 -> AlertDialog.Builder(this).setTitle("LIVE PHOTO")
+                        .setMessage("Saat ini NEXA menyimpan foto dan klip setelah shutter. Buffer sebelum shutter belum tersedia.")
+                        .setPositiveButton("OK", null).show()
+                    10 -> AlertDialog.Builder(this).setTitle("COLOR ENGINE")
+                        .setMessage("Preset dan LUT belum diproses pada preview/capture pipeline.")
+                        .setPositiveButton("OK", null).show()
+                    11 -> openGallery()
+                    12 -> showDeviceProfile()
+                    13 -> showRustInfo()
+                }
+            }.show()
+    }
+
+    private fun showProPanel() {
+        val camera = activeCamera ?: return
+        val range = camera.cameraInfo.exposureState.exposureCompensationRange
+        val step = camera.cameraInfo.exposureState.exposureCompensationStep
+        val current = camera.cameraInfo.exposureState.exposureCompensationIndex
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(12), dp(20), dp(8)) }
+        val label = text("EV " + "%.2f".format(current * step.toDouble()), 14f, Color.rgb(218,165,40), true)
+        box.addView(label, LinearLayout.LayoutParams(-1, dp(34)))
+        val slider = android.widget.SeekBar(this).apply {
+            max = (range.upper - range.lower).coerceAtLeast(1)
+            progress = (current - range.lower).coerceIn(0, max)
+            setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(seekBar: android.widget.SeekBar?, progress: Int, fromUser: Boolean) {
+                    val index = range.lower + progress
+                    label.text = "EV " + "%.2f".format(index * step.toDouble())
+                    if (fromUser) camera.cameraControl.setExposureCompensationIndex(index)
+                }
+                override fun onStartTrackingTouch(seekBar: android.widget.SeekBar?) {}
+                override fun onStopTrackingTouch(seekBar: android.widget.SeekBar?) {}
+            })
+        }
+        box.addView(slider)
+        box.addView(text("Kontrol ini mengubah exposure compensation. ISO, shutter speed, WB manual dan focus distance belum terhubung pada build ini.", 10f, Color.LTGRAY).apply { maxLines = 4 })
+        AlertDialog.Builder(this).setTitle("NEXA PRO").setView(box).setPositiveButton("SELESAI", null).show()
     }
 
     private fun selectMode(mode: Mode, selected: TextView) {
@@ -285,12 +359,14 @@ class MainActivity : ComponentActivity() {
                 Mode.VIDEO -> "VIDEO"
                 Mode.LIVE -> "LIVE MOMENT"
                 Mode.CINEMA -> "CINEMA VIDEO"
+                Mode.PRO -> "PRO CAMERA"
             }
             statusText.text = when (mode) {
                 Mode.PHOTO -> "FOTO  •  KETUK UNTUK FOKUS"
                 Mode.VIDEO -> "VIDEO $qualityLabel  •  TEKAN UNTUK REKAM"
                 Mode.LIVE -> "LIVE MOMENT  •  FOTO + KLIP GERAK SINGKAT"
                 Mode.CINEMA -> "CINEMA BETA  •  VIDEO DENGAN FOKUS SENTUH"
+                Mode.PRO -> "PRO  •  EXPOSURE CONTROL"
             }
             modeRow.animate().alpha(1f).setDuration(130).start()
         }.start()
@@ -472,7 +548,7 @@ class MainActivity : ComponentActivity() {
 
     private fun onShutterPressed() {
         when (currentMode) {
-            Mode.PHOTO -> capturePhotoWithFlash()
+            Mode.PHOTO, Mode.PRO -> capturePhotoWithFlash()
             Mode.VIDEO, Mode.CINEMA -> if (recording) stopRecording() else startVideoRecording()
             Mode.LIVE -> captureLiveMoment()
         }
