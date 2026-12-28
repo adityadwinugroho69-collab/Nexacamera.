@@ -37,7 +37,6 @@ class MainActivity : ComponentActivity() {
     private lateinit var root: LinearLayout
     private lateinit var previewView: PreviewView
     private lateinit var statusText: TextView
-    private lateinit var zoomLabel: TextView
     private var imageCapture: ImageCapture? = null
     private var activeCamera: Camera? = null
     private var currentZoom = 1f
@@ -234,7 +233,6 @@ class MainActivity : ComponentActivity() {
                 minZoom = state?.minZoomRatio ?: 1f
                 maxZoom = state?.maxZoomRatio ?: 1f
                 currentZoom = minZoom
-                zoomLabel.text = "1×"
                 statusText.text = "KAMERA AKTIF  •  CUBIT UNTUK ZOOM  •  KETUK UNTUK FOKUS"
                 updateZoomButtons()
             } catch (error: Exception) {
