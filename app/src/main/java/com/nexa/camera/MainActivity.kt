@@ -310,7 +310,7 @@ class MainActivity : ComponentActivity() {
 
             val cameraInfo = cameraProvider.availableCameraInfos.firstOrNull()
             val supported = try {
-                QualitySelector.getSupportedQualities(cameraInfo ?: return@try)
+                if (cameraInfo != null) QualitySelector.getSupportedQualities(cameraInfo) else emptyList()
             } catch (_: Exception) {
                 emptyList()
             }
