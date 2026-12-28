@@ -450,6 +450,19 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun showQualityInfo() {
+        AlertDialog.Builder(this).setTitle("VIDEO QUALITY")
+            .setMessage("Kualitas tertinggi yang dipilih CameraX untuk kamera aktif: " + qualityLabel + ". Frame rate dan codec aktual bergantung pada sensor, stream combination dan encoder perangkat. 4K/60 FPS belum dijamin atau dipilih manual pada build ini.")
+            .setPositiveButton("OK", null).show()
+    }
+
+    private fun showRustInfo() {
+        val state = if (NexaNative.isAvailable()) "Aktif • engine " + NexaNative.engineVersion() else "Fallback Kotlin"
+        AlertDialog.Builder(this).setTitle("NEXA RUST ENGINE")
+            .setMessage("Status: " + state + ". Rust menangani interpolasi zoom dan fungsi matematika scalar. CameraX/Camera2 tetap mengakses sensor dan melakukan capture/recording.")
+            .setPositiveButton("OK", null).show()
+    }
+
     private fun showDeviceProfile() {
         val cameraManager = getSystemService(Context.CAMERA_SERVICE) as CameraManager
         val details = StringBuilder()
