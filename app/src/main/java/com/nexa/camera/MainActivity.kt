@@ -261,6 +261,17 @@ class MainActivity : ComponentActivity() {
         ViewCompat.requestApplyInsets(root)
     }
 
+    private fun openGallery() {
+        val intent = android.content.Intent(android.content.Intent.ACTION_VIEW).apply {
+            setDataAndType(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, "image/*")
+        }
+        try {
+            startActivity(intent)
+        } catch (_: Exception) {
+            Toast.makeText(this, "Galeri tidak tersedia pada perangkat ini", Toast.LENGTH_SHORT).show()
+        }
+    }
+
     private fun showAspectInfo() {
         AlertDialog.Builder(this).setTitle("ASPECT RATIO")
             .setItems(arrayOf("4:3 sensor", "16:9 wide", "1:1 square")) { _, which ->
