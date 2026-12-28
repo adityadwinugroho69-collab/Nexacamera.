@@ -16,11 +16,11 @@ object NexaNative {
         false
     }
 
-    @JvmStatic private external fun nativeSmoothZoom(current: Float, target: Float, amount: Float): Float
-    @JvmStatic private external fun nativeFocusRamp(current: Float, target: Float, amount: Float): Float
-    @JvmStatic private external fun nativeToneMapValue(value: Float, exposure: Float, contrast: Float): Float
-    @JvmStatic private external fun nativeRadialLensFactor(radiusSquared: Float, k1: Float, k2: Float): Float
-    @JvmStatic private external fun nativeEngineVersion(): Int
+    private external fun nativeSmoothZoom(current: Float, target: Float, amount: Float): Float
+    private external fun nativeFocusRamp(current: Float, target: Float, amount: Float): Float
+    private external fun nativeToneMapValue(value: Float, exposure: Float, contrast: Float): Float
+    private external fun nativeRadialLensFactor(radiusSquared: Float, k1: Float, k2: Float): Float
+    private external fun nativeEngineVersion(): Int
 
     fun isAvailable(): Boolean = loaded
     fun engineVersion(): Int = if (loaded) nativeEngineVersion() else 0
