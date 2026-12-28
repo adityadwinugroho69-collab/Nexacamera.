@@ -30,10 +30,26 @@ jobs:
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "platform-tools" "platforms;android-36" "build-tools;36.0.0" "ndk;27.2.12479018"
 
-      - name: Restore Kotlin camera source
+      - name: Restore and patch Kotlin camera source
         run: |
           mkdir -p app/src/main/java/com/nexa/camera
           gzip -dc ci/NexaMainActivity.kt.gz > app/src/main/java/com/nexa/camera/MainActivity.kt
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          p = Path("app/src/main/java/com/nexa/camera/MainActivity.kt")
+          s = p.read_text()
+          if "import kotlin.math.exp" not in s:
+              s = s.replace("package com.nexa.camera\\n", "package com.nexa.camera\\n\\nimport kotlin.math.exp\\n", 1)
+          s = re.sub(
+              r"MediaStoreOutputOptions\\.Builder\\(\\s*contentResolver\\s*,\\s*MediaStore\\.Video\\.Media\\.EXTERNAL_CONTENT_URI\\s*,\\s*values\\s*\\)",
+              "MediaStoreOutputOptions.Builder(contentResolver, MediaStore.Video.Media.EXTERNAL_CONTENT_URI).setContentValues(values)",
+              s
+          )
+          p.write_text(s)
+          PY
+          grep -n "MediaStoreOutputOptions.Builder" app/src/main/java/com/nexa/camera/MainActivity.kt
+          grep -n "import kotlin.math.exp" app/src/main/java/com/nexa/camera/MainActivity.kt
           test -s app/src/main/java/com/nexa/camera/MainActivity.kt
 
       - name: Set up stable Rust toolchain
