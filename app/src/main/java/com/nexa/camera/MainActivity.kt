@@ -368,10 +368,10 @@ class MainActivity : ComponentActivity() {
         val cameraManager = getSystemService(Context.CAMERA_SERVICE) as CameraManager
         val details = StringBuilder()
         details.append("NEXA DEVICE PROFILE\n\n")
-        details.append("Kualitas video aktif: \${qualityLabel}\n")
-        details.append("Rentang zoom CameraX: \${"%.1f".format(minZoom)}× – \${"%.1f".format(maxZoom)}×\n")
-        details.append("Flash: \${if (activeCamera?.cameraInfo?.hasFlashUnit() == true) "Tersedia" else "Tidak tersedia"}\n")
-        details.append("Kamera aktif: \${if (usingFrontCamera) "Depan" else "Belakang"}\n\n")
+        details.append("Kualitas video aktif: ${qualityLabel}\n")
+        details.append("Rentang zoom CameraX: ${"%.1f".format(minZoom)}× – ${"%.1f".format(maxZoom)}×\n")
+        details.append("Flash: ${if (activeCamera?.cameraInfo?.hasFlashUnit() == true) "Tersedia" else "Tidak tersedia"}\n")
+        details.append("Kamera aktif: ${if (usingFrontCamera) "Depan" else "Belakang"}\n\n")
         details.append("Kamera yang terdeteksi oleh Android:\n")
         try {
             cameraManager.cameraIdList.forEach { id ->
@@ -383,9 +383,9 @@ class MainActivity : ComponentActivity() {
                     else -> "Tidak diketahui"
                 }
                 val focal = c.get(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)
-                details.append("• ID \${id}: \${facing}")
+                details.append("• ID ${id}: ${facing}")
                 if (focal != null && focal.isNotEmpty()) {
-                    details.append(" • \${focal.joinToString { "%.1fmm".format(it) }}")
+                    details.append(" • ${focal.joinToString { "%.1fmm".format(it) }}")
                 }
                 val caps = c.get(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES)
                 val logical = caps?.contains(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_LOGICAL_MULTI_CAMERA) == true
@@ -393,7 +393,7 @@ class MainActivity : ComponentActivity() {
                 details.append("\n")
             }
         } catch (e: Exception) {
-            details.append("Informasi kamera tidak dapat dibaca: \${e.localizedMessage}")
+            details.append("Informasi kamera tidak dapat dibaca: ${e.localizedMessage}")
         }
         details.append("\nCatatan: zoom di bawah 1× hanya ditampilkan jika CameraX mengekspos zoom-out pada kamera aktif. Ini tidak selalu membuktikan adanya lensa ultra-wide fisik.")
         AlertDialog.Builder(this)
