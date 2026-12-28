@@ -7,9 +7,18 @@ import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.content.pm.PackageManager
 import android.graphics.Color
+import android.graphics.Canvas
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.RectF
+import android.graphics.RuntimeShader
+import android.graphics.Shader
+import android.graphics.ColorFilter
+import android.graphics.PixelFormat
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.provider.MediaStore
@@ -43,8 +52,6 @@ import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
-import kotlin.math.exp
-import kotlin.math.ln
 import kotlin.math.sqrt
 
 class MainActivity : ComponentActivity() {
@@ -152,6 +159,8 @@ class MainActivity : ComponentActivity() {
             letterSpacing = .20f
         }
         header.addView(brand, LinearLayout.LayoutParams(0, -1, 1f))
+        header.background = NexaGlassDrawable(resources.displayMetrics.density, dp(16).toFloat())
+        header.elevation = dp(5).toFloat()
 
         flashButton = text("FLASH OFF", 10f, gold, true).apply {
             letterSpacing = .08f
@@ -180,7 +189,8 @@ class MainActivity : ComponentActivity() {
         val bottom = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(14), dp(10), dp(14), dp(10))
-            background = rounded(Color.rgb(13, 14, 16), 18, Color.rgb(42, 39, 32))
+            background = NexaGlassDrawable(resources.displayMetrics.density, dp(22).toFloat())
+            elevation = dp(14).toFloat()
         }
 
         statusText = text("MENYIAPKAN KAMERA", 10f, muted, true).apply {
@@ -434,7 +444,7 @@ class MainActivity : ComponentActivity() {
     private fun setZoomSmooth(requested: Float) {
         val state = activeCamera?.cameraInfo?.zoomState?.value ?: return
         val target = requested.coerceIn(state.minZoomRatio, state.maxZoomRatio)
-        currentZoom = exp(ln(currentZoom.coerceAtLeast(.01f)) * .72f + ln(target) * .28f)
+        currentZoom = NexaNative.smoothZoom(currentZoom, target, .28f).coerceIn(state.minZoomRatio, state.maxZoomRatio)
         activeCamera?.cameraControl?.setZoomRatio(currentZoom)
         statusText.text = "ZOOM  •  ${"%.1f".format(currentZoom)}×"
     }
@@ -610,5 +620,90 @@ class MainActivity : ComponentActivity() {
         activeRecording?.stop()
         activeCamera?.cameraControl?.enableTorch(false)
         super.onDestroy()
+    }
+}
+
+
+/**
+ * GPU-drawn frosted glass surface. API 33+ uses AGSL to paint a controlled
+ * specular edge, gold light falloff and soft glass gradient. Older Android
+ * devices receive a visually consistent gradient fallback.
+ */
+private class NexaGlassDrawable(
+    private val density: Float,
+    private val cornerRadius: Float
+) : android.graphics.drawable.Drawable() {
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private var runtimeShader: RuntimeShader? = null
+
+    override fun draw(canvas: Canvas) {
+        val b = bounds
+        val rect = RectF(b.left.toFloat(), b.top.toFloat(), b.right.toFloat(), b.bottom.toFloat())
+        if (Build.VERSION.SDK_INT >= 33) {
+            try {
+                val shader = runtimeShader ?: RuntimeShader(AGSL).also { runtimeShader = it }
+                shader.setFloatUniform("resolution", rect.width().coerceAtLeast(1f), rect.height().coerceAtLeast(1f))
+                paint.shader = shader
+                paint.style = Paint.Style.FILL
+                canvas.drawRoundRect(rect, cornerRadius, cornerRadius, paint)
+                paint.shader = null
+            } catch (_: Exception) {
+                drawFallback(canvas, rect)
+            }
+        } else {
+            drawFallback(canvas, rect)
+        }
+
+        paint.shader = null
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = density
+        paint.color = 0x66D6B46A
+        canvas.drawRoundRect(rect, cornerRadius, cornerRadius, paint)
+        paint.style = Paint.Style.FILL
+        paint.color = 0x35FFFFFF
+        canvas.drawRoundRect(RectF(rect.left + density, rect.top + density, rect.right - density, rect.top + 3f * density),
+            cornerRadius, cornerRadius, paint)
+    }
+
+    private fun drawFallback(canvas: Canvas, rect: RectF) {
+        paint.shader = LinearGradient(
+            rect.left, rect.top, rect.left, rect.bottom,
+            intArrayOf(0xE52A2A2D.toInt(), 0xD9141518.toInt(), 0xE5090A0C.toInt()),
+            null, Shader.TileMode.CLAMP
+        )
+        paint.style = Paint.Style.FILL
+        canvas.drawRoundRect(rect, cornerRadius, cornerRadius, paint)
+        paint.shader = null
+    }
+
+    override fun setAlpha(alpha: Int) {
+        paint.alpha = alpha
+        invalidateSelf()
+    }
+
+    override fun setColorFilter(colorFilter: ColorFilter?) {
+        paint.colorFilter = colorFilter
+        invalidateSelf()
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
+
+    companion object {
+        private const val AGSL = """
+            uniform float2 resolution;
+            half4 main(float2 p) {
+                float2 size = max(resolution, float2(1.0));
+                float2 uv = p / size;
+                float edge = min(min(p.x, size.x - p.x), min(p.y, size.y - p.y));
+                float rim = 1.0 - smoothstep(0.8, 2.8, edge);
+                float topGlow = (1.0 - smoothstep(0.0, 72.0, p.y)) * 0.10;
+                float band = exp(-pow((uv.y - 0.035) * 18.0, 2.0)) * 0.045;
+                float sideGlow = (1.0 - smoothstep(0.0, 22.0, p.x)) * 0.018;
+                half3 base = mix(half3(0.105, 0.108, 0.112), half3(0.018, 0.020, 0.024), uv.y);
+                half3 gold = half3(0.84, 0.68, 0.38);
+                return half4(base + gold * (rim * 0.12 + topGlow + band + sideGlow), 0.92);
+            }
+        """
     }
 }
