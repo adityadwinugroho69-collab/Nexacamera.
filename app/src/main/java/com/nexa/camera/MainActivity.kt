@@ -7,6 +7,8 @@ import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.provider.MediaStore
 import android.view.Gravity
 import android.view.MotionEvent
@@ -24,6 +26,14 @@ import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
 import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
+import androidx.camera.video.FallbackStrategy
+import androidx.camera.video.MediaStoreOutputOptions
+import androidx.camera.video.Quality
+import androidx.camera.video.QualitySelector
+import androidx.camera.video.Recorder
+import androidx.camera.video.Recording
+import androidx.camera.video.VideoCapture
+import androidx.camera.video.VideoRecordEvent
 import androidx.camera.view.PreviewView
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
@@ -34,20 +44,48 @@ import kotlin.math.ln
 import kotlin.math.sqrt
 
 class MainActivity : ComponentActivity() {
+    private enum class Mode { PHOTO, VIDEO, LIVE, CINEMA }
+
+    private val mainHandler = Handler(Looper.getMainLooper())
     private lateinit var root: LinearLayout
     private lateinit var previewView: PreviewView
     private lateinit var statusText: TextView
-    private var imageCapture: ImageCapture? = null
+    private lateinit var zoomRow: LinearLayout
+    private lateinit var modeRow: LinearLayout
+    private lateinit var flashButton: TextView
+    private lateinit var flipButton: TextView
+    private lateinit var shutterOuter: FrameLayout
+    private lateinit var shutterInner: View
+    private lateinit var modeLabel: TextView
+
+    private var provider: ProcessCameraProvider? = null
     private var activeCamera: Camera? = null
+    private var imageCapture: ImageCapture? = null
+    private var videoCapture: VideoCapture<Recorder>? = null
+    private var activeRecording: Recording? = null
+    private var currentMode = Mode.PHOTO
+    private var currentSelector = CameraSelector.DEFAULT_BACK_CAMERA
+    private var usingFrontCamera = false
+    private var flashEnabled = false
     private var currentZoom = 1f
     private var pinchDistance = 0f
     private var minZoom = 1f
     private var maxZoom = 1f
+    private var chosenQuality = Quality.HD
+    private var qualityLabel = "HD"
+    private var recording = false
 
     private val cameraPermission =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
             if (granted) startCamera()
             else statusText.text = "IZIN KAMERA DIPERLUKAN"
+        }
+
+    private val audioPermission =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) {
+            // Video still works without audio. The user can enable microphone permission later.
+            if (currentMode == Mode.VIDEO || currentMode == Mode.LIVE) statusText.text =
+                if (it) "MIKROFON AKTIF" else "VIDEO TANPA AUDIO"
         }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -65,21 +103,17 @@ class MainActivity : ComponentActivity() {
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
-    private fun text(
-        value: String,
-        size: Float,
-        color: Int,
-        bold: Boolean = false
-    ) = TextView(this).apply {
-        text = value
-        textSize = size
-        setTextColor(color)
-        if (bold) typeface = Typeface.create("sans-serif", Typeface.BOLD)
-        gravity = Gravity.CENTER
-        includeFontPadding = false
-    }
+    private fun text(value: String, size: Float, color: Int, bold: Boolean = false) =
+        TextView(this).apply {
+            text = value
+            textSize = size
+            setTextColor(color)
+            if (bold) typeface = Typeface.create("sans-serif", Typeface.BOLD)
+            gravity = Gravity.CENTER
+            includeFontPadding = false
+        }
 
-    private fun rounded(color: Int, radius: Int, stroke: Int = 0): GradientDrawable =
+    private fun rounded(color: Int, radius: Int, stroke: Int = 0) =
         GradientDrawable().apply {
             setColor(color)
             cornerRadius = dp(radius).toFloat()
@@ -96,8 +130,6 @@ class MainActivity : ComponentActivity() {
             setBackgroundColor(Color.rgb(8, 9, 11))
             clipToPadding = false
         }
-
-        // Android 15 edge-to-edge: reserve the real status/navigation-bar areas.
         ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
             val bars = insets.getInsets(
                 WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
@@ -111,13 +143,23 @@ class MainActivity : ComponentActivity() {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(20), 0, dp(20), 0)
         }
-        val brand = text("NEXA", 19f, cream, true).apply {
+        val brand = text("N E X A", 18f, cream, true).apply {
             gravity = Gravity.CENTER_VERTICAL
-            letterSpacing = .24f
+            letterSpacing = .20f
         }
         header.addView(brand, LinearLayout.LayoutParams(0, -1, 1f))
-        val live = text("●  LIVE CAMERA", 10f, gold, true).apply { letterSpacing = .08f }
-        header.addView(live, LinearLayout.LayoutParams(-2, -1))
+
+        flashButton = text("FLASH OFF", 10f, gold, true).apply {
+            letterSpacing = .08f
+            setPadding(dp(10), 0, dp(10), 0)
+            setOnClickListener { toggleFlash() }
+        }
+        header.addView(flashButton, LinearLayout.LayoutParams(-2, -1))
+
+        flipButton = text("↻", 24f, cream, true).apply {
+            setOnClickListener { switchCamera() }
+        }
+        header.addView(flipButton, LinearLayout.LayoutParams(dp(42), -1))
         root.addView(header, LinearLayout.LayoutParams(-1, dp(54)))
 
         previewView = PreviewView(this).apply {
@@ -127,60 +169,60 @@ class MainActivity : ComponentActivity() {
         }
         root.addView(previewView, LinearLayout.LayoutParams(-1, 0, 1f))
 
-        val bottomPanel = LinearLayout(this).apply {
+        val bottom = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(18), dp(12), dp(18), dp(12))
+            setPadding(dp(14), dp(10), dp(14), dp(10))
             background = rounded(Color.rgb(13, 14, 16), 18, Color.rgb(42, 39, 32))
         }
 
         statusText = text("MENYIAPKAN KAMERA", 10f, muted, true).apply {
-            letterSpacing = .12f
+            letterSpacing = .10f
         }
-        bottomPanel.addView(statusText, LinearLayout.LayoutParams(-1, dp(22)))
+        bottom.addView(statusText, LinearLayout.LayoutParams(-1, dp(22)))
 
-        val zoomRow = LinearLayout(this).apply {
+        zoomRow = LinearLayout(this).apply { gravity = Gravity.CENTER }
+        bottom.addView(zoomRow, LinearLayout.LayoutParams(-1, dp(44)))
+
+        val captureRow = LinearLayout(this).apply {
             gravity = Gravity.CENTER
             orientation = LinearLayout.HORIZONTAL
         }
-        val zoomStops = listOf(1f, 2f, 3f)
-        zoomStops.forEach { stop ->
-            val chip = text(if (stop == 1f) "1×" else "${stop.toInt()}×", 13f, cream, true).apply {
-                background = rounded(Color.rgb(35, 33, 29), 22)
-                setOnClickListener { setZoomDirect(stop) }
-            }
-            val params = LinearLayout.LayoutParams(dp(58), dp(38))
-            params.marginStart = dp(5)
-            params.marginEnd = dp(5)
-            zoomRow.addView(chip, params)
-        }
-        bottomPanel.addView(zoomRow, LinearLayout.LayoutParams(-1, dp(48)))
+        val leftHint = text("NEXA", 10f, muted, true).apply { letterSpacing = .12f }
+        captureRow.addView(leftHint, LinearLayout.LayoutParams(0, dp(62), 1f))
 
-        val shutterRow = LinearLayout(this).apply {
-            gravity = Gravity.CENTER
-            orientation = LinearLayout.HORIZONTAL
-        }
-        val galleryHint = text("NEXA", 10f, muted, true).apply { letterSpacing = .1f }
-        shutterRow.addView(galleryHint, LinearLayout.LayoutParams(0, dp(62), 1f))
-
-        val shutterOuter = FrameLayout(this).apply {
+        shutterOuter = FrameLayout(this).apply {
             background = rounded(Color.TRANSPARENT, 50, gold)
             setPadding(dp(5), dp(5), dp(5), dp(5))
             isClickable = true
-            setOnClickListener { capturePhoto() }
+            setOnClickListener { onShutterPressed() }
         }
-        val shutterInner = View(this).apply {
-            background = rounded(cream, 50)
-        }
+        shutterInner = View(this).apply { background = rounded(cream, 50) }
         shutterOuter.addView(shutterInner, FrameLayout.LayoutParams(-1, -1))
-        shutterRow.addView(shutterOuter, LinearLayout.LayoutParams(dp(62), dp(62)))
+        captureRow.addView(shutterOuter, LinearLayout.LayoutParams(dp(62), dp(62)))
 
-        val photoLabel = text("PHOTO", 10f, gold, true).apply {
+        modeLabel = text("PHOTO", 10f, gold, true).apply { letterSpacing = .12f }
+        captureRow.addView(modeLabel, LinearLayout.LayoutParams(0, dp(62), 1f))
+        bottom.addView(captureRow, LinearLayout.LayoutParams(-1, dp(66)))
+
+        modeRow = LinearLayout(this).apply {
             gravity = Gravity.CENTER
-            letterSpacing = .12f
+            orientation = LinearLayout.HORIZONTAL
         }
-        shutterRow.addView(photoLabel, LinearLayout.LayoutParams(0, dp(62), 1f))
-        bottomPanel.addView(shutterRow, LinearLayout.LayoutParams(-1, dp(66)))
-        root.addView(bottomPanel, LinearLayout.LayoutParams(-1, -2))
+        listOf(
+            Mode.PHOTO to "PHOTO",
+            Mode.VIDEO to "VIDEO",
+            Mode.LIVE to "LIVE",
+            Mode.CINEMA to "CINEMA"
+        ).forEach { (mode, label) ->
+            val tab = text(label, 10f, if (mode == currentMode) gold else muted, true).apply {
+                letterSpacing = .07f
+                setPadding(dp(9), dp(12), dp(9), dp(12))
+                setOnClickListener { selectMode(mode, this) }
+            }
+            modeRow.addView(tab, LinearLayout.LayoutParams(0, dp(42), 1f))
+        }
+        bottom.addView(modeRow, LinearLayout.LayoutParams(-1, dp(42)))
+        root.addView(bottom, LinearLayout.LayoutParams(-1, -2))
         setContentView(root)
 
         previewView.setOnTouchListener { _, event ->
@@ -208,6 +250,34 @@ class MainActivity : ComponentActivity() {
         ViewCompat.requestApplyInsets(root)
     }
 
+    private fun selectMode(mode: Mode, selected: TextView) {
+        if (recording && mode != Mode.VIDEO) {
+            Toast.makeText(this, "Hentikan rekaman terlebih dahulu", Toast.LENGTH_SHORT).show()
+            return
+        }
+        // Short fade keeps the camera preview alive; no camera rebind for a simple tab change.
+        modeRow.animate().alpha(.45f).setDuration(80).withEndAction {
+            currentMode = mode
+            for (i in 0 until modeRow.childCount) {
+                val tab = modeRow.getChildAt(i) as TextView
+                tab.setTextColor(if (tab === selected) Color.rgb(214, 180, 106) else Color.rgb(166, 157, 139))
+            }
+            modeLabel.text = when (mode) {
+                Mode.PHOTO -> "PHOTO"
+                Mode.VIDEO -> "VIDEO"
+                Mode.LIVE -> "LIVE MOMENT"
+                Mode.CINEMA -> "CINEMA VIDEO"
+            }
+            statusText.text = when (mode) {
+                Mode.PHOTO -> "FOTO  •  KETUK UNTUK FOKUS"
+                Mode.VIDEO -> "VIDEO $qualityLabel  •  TEKAN UNTUK REKAM"
+                Mode.LIVE -> "LIVE MOMENT  •  FOTO + KLIP GERAK SINGKAT"
+                Mode.CINEMA -> "CINEMA BETA  •  VIDEO DENGAN FOKUS SENTUH"
+            }
+            modeRow.animate().alpha(1f).setDuration(130).start()
+        }.start()
+    }
+
     private fun pointerDistance(event: MotionEvent): Float {
         val dx = event.getX(0) - event.getX(1)
         val dy = event.getY(0) - event.getY(1)
@@ -218,27 +288,92 @@ class MainActivity : ComponentActivity() {
         val future = ProcessCameraProvider.getInstance(this)
         future.addListener({
             try {
-                val provider = future.get()
-                val preview = Preview.Builder().build().also {
-                    it.setSurfaceProvider(previewView.surfaceProvider)
-                }
-                imageCapture = ImageCapture.Builder()
-                    .setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
-                    .build()
-                provider.unbindAll()
-                activeCamera = provider.bindToLifecycle(
-                    this, CameraSelector.DEFAULT_BACK_CAMERA, preview, imageCapture
-                )
-                val state = activeCamera?.cameraInfo?.zoomState?.value
-                minZoom = state?.minZoomRatio ?: 1f
-                maxZoom = state?.maxZoomRatio ?: 1f
-                currentZoom = minZoom
-                statusText.text = "KAMERA AKTIF  •  CUBIT UNTUK ZOOM  •  KETUK UNTUK FOKUS"
-                updateZoomButtons()
+                provider = future.get()
+                bindCamera()
             } catch (error: Exception) {
                 statusText.text = "KAMERA GAGAL: ${error.localizedMessage ?: "UNKNOWN"}"
             }
         }, ContextCompat.getMainExecutor(this))
+    }
+
+    private fun bindCamera() {
+        val cameraProvider = provider ?: return
+        try {
+            val preview = Preview.Builder().build().also {
+                it.setSurfaceProvider(previewView.surfaceProvider)
+            }
+
+            imageCapture = ImageCapture.Builder()
+                .setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
+                .setFlashMode(ImageCapture.FLASH_MODE_OFF)
+                .build()
+
+            val cameraInfo = cameraProvider.availableCameraInfos.firstOrNull()
+            val supported = try {
+                QualitySelector.getSupportedQualities(cameraInfo ?: return@try)
+            } catch (_: Exception) {
+                emptyList()
+            }
+            val preferred = listOf(Quality.UHD, Quality.FHD, Quality.HD, Quality.SD)
+            chosenQuality = preferred.firstOrNull { it in supported } ?: Quality.HD
+            qualityLabel = when (chosenQuality) {
+                Quality.UHD -> "4K"
+                Quality.FHD -> "1080P"
+                Quality.HD -> "720P"
+                else -> "480P"
+            }
+            val selector = QualitySelector.from(
+                chosenQuality,
+                FallbackStrategy.lowerQualityOrHigherThan(Quality.SD)
+            )
+            val recorder = Recorder.Builder().setQualitySelector(selector).build()
+            videoCapture = VideoCapture.withOutput(recorder)
+
+            cameraProvider.unbindAll()
+            activeCamera = cameraProvider.bindToLifecycle(
+                this,
+                currentSelector,
+                preview,
+                imageCapture,
+                videoCapture
+            )
+
+            val state = activeCamera?.cameraInfo?.zoomState?.value
+            minZoom = state?.minZoomRatio ?: 1f
+            maxZoom = state?.maxZoomRatio ?: 1f
+            currentZoom = 1f.coerceIn(minZoom, maxZoom)
+            activeCamera?.cameraControl?.setZoomRatio(currentZoom)
+            rebuildZoomButtons()
+
+            flashButton.text = if (activeCamera?.cameraInfo?.hasFlashUnit() == true) {
+                if (flashEnabled) "FLASH ON" else "FLASH OFF"
+            } else "NO FLASH"
+            flashButton.isEnabled = activeCamera?.cameraInfo?.hasFlashUnit() == true
+
+            statusText.text = "SIAP  •  ${qualityLabel} VIDEO  •  ZOOM ${"%.1f".format(minZoom)}–${"%.1f".format(maxZoom)}×"
+        } catch (error: Exception) {
+            statusText.text = "KAMERA TIDAK MENDUKUNG KOMBINASI INI: ${error.localizedMessage ?: "ERROR"}"
+        }
+    }
+
+    private fun rebuildZoomButtons() {
+        zoomRow.removeAllViews()
+        val stops = mutableListOf<Float>()
+        if (minZoom <= .55f) stops.add(.5f)
+        stops.add(1f)
+        if (maxZoom >= 2f) stops.add(2f)
+        if (maxZoom >= 3f) stops.add(3f)
+        stops.forEach { stop ->
+            val label = if (stop == .5f) "0.5×" else "${stop.toInt()}×"
+            val chip = text(label, 13f, Color.rgb(232, 215, 178), true).apply {
+                background = rounded(Color.rgb(35, 33, 29), 22)
+                setOnClickListener { setZoomDirect(stop) }
+            }
+            val params = LinearLayout.LayoutParams(dp(62), dp(36))
+            params.marginStart = dp(4)
+            params.marginEnd = dp(4)
+            zoomRow.addView(chip, params)
+        }
     }
 
     private fun setZoomDirect(value: Float) {
@@ -257,31 +392,176 @@ class MainActivity : ComponentActivity() {
         statusText.text = "ZOOM  •  ${"%.1f".format(currentZoom)}×"
     }
 
-    private fun updateZoomButtons() {
-        // Fixed quick zoom controls remain available; CameraX clamps requests to device capability.
-    }
-
-    private fun capturePhoto() {
-        val capture = imageCapture ?: run {
-            Toast.makeText(this, "KAMERA BELUM SIAP", Toast.LENGTH_SHORT).show()
+    private fun toggleFlash() {
+        if (activeCamera?.cameraInfo?.hasFlashUnit() != true) {
+            Toast.makeText(this, "Flash hardware tidak tersedia", Toast.LENGTH_SHORT).show()
             return
         }
+        flashEnabled = !flashEnabled
+        flashButton.text = if (flashEnabled) "FLASH ON" else "FLASH OFF"
+    }
+
+    private fun switchCamera() {
+        if (recording) {
+            Toast.makeText(this, "Hentikan rekaman sebelum mengganti kamera", Toast.LENGTH_SHORT).show()
+            return
+        }
+        usingFrontCamera = !usingFrontCamera
+        currentSelector = if (usingFrontCamera) CameraSelector.DEFAULT_FRONT_CAMERA
+            else CameraSelector.DEFAULT_BACK_CAMERA
+        flashEnabled = false
+        bindCamera()
+    }
+
+    private fun onShutterPressed() {
+        when (currentMode) {
+            Mode.PHOTO -> capturePhotoWithFlash()
+            Mode.VIDEO, Mode.CINEMA -> if (recording) stopRecording() else startVideoRecording()
+            Mode.LIVE -> captureLiveMoment()
+        }
+    }
+
+    private fun capturePhotoWithFlash() {
+        val capture = imageCapture ?: return
+        val camera = activeCamera
+        if (!flashEnabled || camera?.cameraInfo?.hasFlashUnit() != true) {
+            capture.setFlashMode(ImageCapture.FLASH_MODE_OFF)
+            takeStill(capture)
+            return
+        }
+
+        // First pulse: 1-second LED assist. Second pulse: camera HAL flash at exposure.
+        statusText.text = "DUAL FLASH  •  LIGHT METERING"
+        camera.cameraControl.enableTorch(true)
+        mainHandler.postDelayed({
+            camera.cameraControl.enableTorch(false)
+            capture.setFlashMode(ImageCapture.FLASH_MODE_ON)
+            takeStill(capture)
+        }, 1000L)
+    }
+
+    private fun takeStill(capture: ImageCapture, onComplete: (() -> Unit)? = null) {
         val values = ContentValues().apply {
             put(MediaStore.MediaColumns.DISPLAY_NAME, "NEXA_${System.currentTimeMillis()}.jpg")
             put(MediaStore.MediaColumns.MIME_TYPE, "image/jpeg")
             put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/NexaCamera")
         }
         val output = ImageCapture.OutputFileOptions.Builder(
-            contentResolver, MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values
+            contentResolver,
+            MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+            values
         ).build()
+
         capture.takePicture(output, ContextCompat.getMainExecutor(this),
             object : ImageCapture.OnImageSavedCallback {
                 override fun onImageSaved(result: ImageCapture.OutputFileResults) {
-                    Toast.makeText(this@MainActivity, "FOTO TERSIMPAN • Pictures/NexaCamera", Toast.LENGTH_SHORT).show()
+                    capture.setFlashMode(ImageCapture.FLASH_MODE_OFF)
+                    statusText.text = "FOTO TERSIMPAN"
+                    Toast.makeText(this@MainActivity, "Foto tersimpan • Pictures/NexaCamera", Toast.LENGTH_SHORT).show()
+                    onComplete?.invoke()
                 }
+
                 override fun onError(exception: ImageCaptureException) {
-                    Toast.makeText(this@MainActivity, "GAGAL MEMOTRET: ${exception.message}", Toast.LENGTH_LONG).show()
+                    capture.setFlashMode(ImageCapture.FLASH_MODE_OFF)
+                    statusText.text = "GAGAL MEMOTRET"
+                    Toast.makeText(this@MainActivity, "Gagal memotret: ${exception.message}", Toast.LENGTH_LONG).show()
+                    onComplete?.invoke()
                 }
             })
+    }
+
+    private fun outputOptions(folder: String, prefix: String): MediaStoreOutputOptions {
+        val values = ContentValues().apply {
+            put(MediaStore.MediaColumns.DISPLAY_NAME, "${prefix}_${System.currentTimeMillis()}.mp4")
+            put(MediaStore.MediaColumns.MIME_TYPE, "video/mp4")
+            put(MediaStore.Video.Media.RELATIVE_PATH, "Movies/NexaCamera/$folder")
+        }
+        return MediaStoreOutputOptions.Builder(
+            contentResolver,
+            MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+        ).setContentValues(values).build()
+    }
+
+    private fun beginRecording(folder: String, prefix: String, stopAfterMs: Long? = null) {
+        val video = videoCapture ?: return
+        val output = video.output.prepareRecording(this, outputOptions(folder, prefix))
+        val withAudio = if (
+            ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) ==
+            PackageManager.PERMISSION_GRANTED
+        ) output.withAudioEnabled() else output
+
+        try {
+            activeRecording = withAudio.start(ContextCompat.getMainExecutor(this)) { event ->
+                when (event) {
+                    is VideoRecordEvent.Start -> {
+                        recording = true
+                        shutterInner.background = rounded(Color.rgb(190, 55, 55), 8)
+                        statusText.text = "MEREKAM  •  $qualityLabel"
+                    }
+                    is VideoRecordEvent.Status -> {
+                        val seconds = event.recordingStats.recordedDurationNanos / 1_000_000_000L
+                        if (currentMode == Mode.VIDEO || currentMode == Mode.CINEMA) {
+                            statusText.text = "REC  •  ${seconds}s  •  $qualityLabel"
+                        }
+                    }
+                    is VideoRecordEvent.Finalize -> {
+                        recording = false
+                        activeRecording = null
+                        shutterInner.background = rounded(Color.rgb(232, 215, 178), 50)
+                        if (event.hasError()) {
+                            statusText.text = "REKAMAN GAGAL"
+                            Toast.makeText(this, "Video gagal: ${event.error}", Toast.LENGTH_LONG).show()
+                        } else {
+                            statusText.text = "VIDEO TERSIMPAN"
+                            Toast.makeText(this, "Video tersimpan • Movies/NexaCamera", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }
+            }
+            if (stopAfterMs != null) {
+                mainHandler.postDelayed({ activeRecording?.stop() }, stopAfterMs)
+            }
+        } catch (error: Exception) {
+            activeRecording = null
+            recording = false
+            statusText.text = "GAGAL MEMULAI VIDEO"
+            Toast.makeText(this, error.localizedMessage ?: "Tidak dapat merekam", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun startVideoRecording() {
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            audioPermission.launch(Manifest.permission.RECORD_AUDIO)
+        }
+        beginRecording(if (currentMode == Mode.CINEMA) "Cinema" else "Video",
+            if (currentMode == Mode.CINEMA) "NEXA_CINEMA" else "NEXA_VIDEO")
+    }
+
+    private fun stopRecording() {
+        activeRecording?.stop()
+        statusText.text = "MENYIMPAN VIDEO..."
+    }
+
+    private fun captureLiveMoment() {
+        val capture = imageCapture ?: return
+        // Motion companion starts at shutter and runs briefly after it. A true pre-shutter
+        // Live Photo requires a continuously encoded rolling buffer and is a later upgrade.
+        beginRecording("LiveMoments", "NEXA_MOTION", 2200L)
+        if (flashEnabled && activeCamera?.cameraInfo?.hasFlashUnit() == true) {
+            capturePhotoWithFlash()
+        } else {
+            capture.setFlashMode(ImageCapture.FLASH_MODE_OFF)
+            takeStill(capture)
+        }
+        statusText.text = "LIVE MOMENT  •  FOTO + KLIP 2.2 DETIK"
+    }
+
+    override fun onDestroy() {
+        mainHandler.removeCallbacksAndMessages(null)
+        activeRecording?.stop()
+        activeCamera?.cameraControl?.enableTorch(false)
+        super.onDestroy()
     }
 }
