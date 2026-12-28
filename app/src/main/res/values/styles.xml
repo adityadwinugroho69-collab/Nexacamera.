@@ -1,0 +1,9 @@
+<resources>
+    <style name="Theme.NexaCamera" parent="Theme.MaterialComponents.DayNight.NoActionBar">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:colorAccent">#D6B46A</item>
+        <item name="android:navigationBarColor">#090A0C</item>
+        <item name="android:statusBarColor">#090A0C</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+</resources>
