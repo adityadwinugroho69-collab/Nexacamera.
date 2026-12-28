@@ -2,6 +2,9 @@ package com.nexa.camera
 
 import android.Manifest
 import android.content.ContentValues
+import android.content.Context
+import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CameraManager
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.Typeface
@@ -14,6 +17,7 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.widget.FrameLayout
+import android.app.AlertDialog
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
@@ -160,6 +164,10 @@ class MainActivity : ComponentActivity() {
             setOnClickListener { switchCamera() }
         }
         header.addView(flipButton, LinearLayout.LayoutParams(dp(42), -1))
+        val profileButton = text("INFO", 10f, gold, true).apply {
+            setOnClickListener { showDeviceProfile() }
+        }
+        header.addView(profileButton, LinearLayout.LayoutParams(dp(48), -1))
         root.addView(header, LinearLayout.LayoutParams(-1, dp(54)))
 
         previewView = PreviewView(this).apply {
@@ -308,7 +316,7 @@ class MainActivity : ComponentActivity() {
                 .setFlashMode(ImageCapture.FLASH_MODE_OFF)
                 .build()
 
-            val cameraInfo = cameraProvider.availableCameraInfos.firstOrNull()
+            val cameraInfo = try { cameraProvider.getCameraInfo(currentSelector) } catch (_: Exception) { null }
             val supported = try {
                 if (cameraInfo != null) QualitySelector.getSupportedQualities(cameraInfo) else emptyList()
             } catch (_: Exception) {
@@ -356,15 +364,54 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun showDeviceProfile() {
+        val cameraManager = getSystemService(Context.CAMERA_SERVICE) as CameraManager
+        val details = StringBuilder()
+        details.append("NEXA DEVICE PROFILE\n\n")
+        details.append("Kualitas video aktif: \${qualityLabel}\n")
+        details.append("Rentang zoom CameraX: \${"%.1f".format(minZoom)}× – \${"%.1f".format(maxZoom)}×\n")
+        details.append("Flash: \${if (activeCamera?.cameraInfo?.hasFlashUnit() == true) "Tersedia" else "Tidak tersedia"}\n")
+        details.append("Kamera aktif: \${if (usingFrontCamera) "Depan" else "Belakang"}\n\n")
+        details.append("Kamera yang terdeteksi oleh Android:\n")
+        try {
+            cameraManager.cameraIdList.forEach { id ->
+                val c = cameraManager.getCameraCharacteristics(id)
+                val facing = when (c.get(CameraCharacteristics.LENS_FACING)) {
+                    CameraCharacteristics.LENS_FACING_BACK -> "Belakang"
+                    CameraCharacteristics.LENS_FACING_FRONT -> "Depan"
+                    CameraCharacteristics.LENS_FACING_EXTERNAL -> "Eksternal"
+                    else -> "Tidak diketahui"
+                }
+                val focal = c.get(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)
+                details.append("• ID \${id}: \${facing}")
+                if (focal != null && focal.isNotEmpty()) {
+                    details.append(" • \${focal.joinToString { "%.1fmm".format(it) }}")
+                }
+                val caps = c.get(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES)
+                val logical = caps?.contains(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_LOGICAL_MULTI_CAMERA) == true
+                if (logical) details.append(" • multi-camera")
+                details.append("\n")
+            }
+        } catch (e: Exception) {
+            details.append("Informasi kamera tidak dapat dibaca: \${e.localizedMessage}")
+        }
+        details.append("\nCatatan: zoom di bawah 1× hanya ditampilkan jika CameraX mengekspos zoom-out pada kamera aktif. Ini tidak selalu membuktikan adanya lensa ultra-wide fisik.")
+        AlertDialog.Builder(this)
+            .setTitle("Profil Perangkat")
+            .setMessage(details.toString())
+            .setPositiveButton("TUTUP", null)
+            .show()
+    }
+
     private fun rebuildZoomButtons() {
         zoomRow.removeAllViews()
         val stops = mutableListOf<Float>()
-        if (minZoom <= .55f) stops.add(.5f)
+        if (minZoom < .95f) stops.add(minZoom)
         stops.add(1f)
         if (maxZoom >= 2f) stops.add(2f)
         if (maxZoom >= 3f) stops.add(3f)
         stops.forEach { stop ->
-            val label = if (stop == .5f) "0.5×" else "${stop.toInt()}×"
+            val label = if (stop < .95f) "${"%.1f".format(stop)}×" else "${stop.toInt()}×"
             val chip = text(label, 13f, Color.rgb(232, 215, 178), true).apply {
                 background = rounded(Color.rgb(35, 33, 29), 22)
                 setOnClickListener { setZoomDirect(stop) }
