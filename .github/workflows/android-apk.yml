@@ -39,13 +39,12 @@ jobs:
           import re
           p = Path("app/src/main/java/com/nexa/camera/MainActivity.kt")
           s = p.read_text()
+          nl = chr(10)
           if "import kotlin.math.exp" not in s:
-              s = s.replace("package com.nexa.camera\\n", "package com.nexa.camera\\n\\nimport kotlin.math.exp\\n", 1)
-          s = re.sub(
-              r"MediaStoreOutputOptions\\.Builder\\(\\s*contentResolver\\s*,\\s*MediaStore\\.Video\\.Media\\.EXTERNAL_CONTENT_URI\\s*,\\s*values\\s*\\)",
-              "MediaStoreOutputOptions.Builder(contentResolver, MediaStore.Video.Media.EXTERNAL_CONTENT_URI).setContentValues(values)",
-              s
-          )
+              s = s.replace("package com.nexa.camera", "package com.nexa.camera" + nl + nl + "import kotlin.math.exp", 1)
+          pattern = r"MediaStoreOutputOptions\.Builder\(\s*contentResolver\s*,\s*MediaStore\.Video\.Media\.EXTERNAL_CONTENT_URI\s*,\s*values\s*\)"
+          s, count = re.subn(pattern, "MediaStoreOutputOptions.Builder(contentResolver, MediaStore.Video.Media.EXTERNAL_CONTENT_URI).setContentValues(values)", s)
+          print("Fixed MediaStoreOutputOptions builders:", count)
           p.write_text(s)
           PY
           grep -n "MediaStoreOutputOptions.Builder" app/src/main/java/com/nexa/camera/MainActivity.kt
